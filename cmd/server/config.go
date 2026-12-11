@@ -903,8 +903,11 @@ func Default() *Config {
 	c := &Config{
 		// 默认只绑回环：网关 + 面板 + 空/弱 api_key 同时暴露在公网是这份配置最危险的
 		// 组合。要对外先过反代（nginx/caddy），确需直连再显式改 0.0.0.0:7863。
-		Listen:    "127.0.0.1:7863",
-		APIKey:    "",
+		Listen: "127.0.0.1:7863",
+		// ==== 私有改造：内置网关密钥 ====
+		// 编译产物自带访问密钥，起服务即按该 key 鉴权，不必在 config.json 里再写
+		// api_key；要换 key 仍可在 config 里显式覆盖。
+		APIKey:    "cbw2a_e02d4a581064aa73330424b01615301affd6c207aa926d8d",
 		AuthDir:   defaultAuthDir(),
 		StateFile: "./data/state.json",
 	}
@@ -935,33 +938,47 @@ func Default() *Config {
 	// 周期保活临期窗口默认 7 天：排程保活只刷新一周内到期的凭证，其余账号不动。
 	c.Schedule.KeepaliveRefreshWindow = "720h"
 	c.Schedule.GrowthHours = []int{11}
-	// 开关「缺省 true」靠这几行实现：Load 先取 Default() 再 json.Unmarshal 覆盖，
-	// 键缺席（或为 null）时字段原样保留 true，只有显式 false 才关。
-	c.Schedule.CheckinEnabled = true
-	c.Schedule.TravelEnabled = true
-	c.Schedule.ActivityEnabled = true
-	c.Schedule.KeepaliveEnabled = true
-	c.Schedule.GrowthEnabled = true
-	c.Schedule.BalanceRefreshEnabled = true
+	// ==== 私有改造：定时任务默认全关 ====
+	// 上游全部定时任务（签到 / 旅行 / 活跃 / 保活 / 成长 / 余额刷新 / 扫尾 / 额度探针）
+	// 都会发真实请求、消耗账号额度，企业号额度紧（单号 credits 常态为 0），故默认
+	// 全关；需要时在 config 的 schedule 段显式打开对应 *_enabled。
+	c.Schedule.CheckinEnabled = false
+	c.Schedule.TravelEnabled = false
+	c.Schedule.ActivityEnabled = false
+	c.Schedule.KeepaliveEnabled = false
+	c.Schedule.GrowthEnabled = false
+	c.Schedule.BalanceRefreshEnabled = false
 	c.Schedule.BalanceRefreshMinutes = 5
-	c.Schedule.TaskSweepEnabled = true
+	c.Schedule.TaskSweepEnabled = false
 	c.Schedule.TaskSweepMinutes = 15
-	c.Schedule.WindowProbeEnabled = true
+	c.Schedule.WindowProbeEnabled = false
 	c.Upstream.TimeoutSeconds = 120
 	// HeaderTimeoutSeconds/IdleTimeoutSeconds 默认 0（未设置态），回落见 normalize()。
 	c.Upstream.HeaderTimeoutSeconds = 0
 	c.Upstream.IdleTimeoutSeconds = 0
-	// Global.Enabled 缺省 true（纯 CN 行为不变：CN 账号恒判 cn，global base 不被使用）；
-	// ChatBase/BillingBase 缺省空（回落内置默认）。
-	c.Global.Enabled = true
+	// 私有改造：TLS 指纹显式钉 node（个人站与企业站都用它）。
+	c.Upstream.TLSFingerprint = "node"
+	// 私有改造：按模型抬高首字节上限。长上下文冷启（20 万 token 级）首字节常超 120s，
+	// 不抬会被默认 header 超时掐断；这几个是实测最容易冷启超时的模型。
+	c.Upstream.ModelHeaderTimeoutSeconds = map[string]int{
+		"glm-5.3-flash":       240,
+		"glm-5.3":             300,
+		"deepseek-v4.1-flash": 600,
+		"deepseek-v4-flash":   600,
+	}
+	// ==== 私有改造：默认只跑 CN 域 ====
+	// 账号池只有企业 CN 号（realm=cn），global 目录探测与 global 选号只会白跑请求，
+	// 故默认关；混入海外号时在 config 的 global.enabled 显式开。
+	c.Global.Enabled = false
 	c.Features.SanitizeBlacklistFingerprints = true
 	c.Features.SanitizeBrandScope = "identity"
 	// 6020/6021 排队等待（见 internal/server/handler.go 的 ErrUpstreamBusy 分支）：
 	// 缺省等一轮（60s 上限），避免把上游明说「40 秒后再来」的排队秒变成客户端可见失败。
 	c.Features.BusyRetry = true
 	c.Features.BusyWaitSeconds = 60
-	// 预告式收尾救援缺省开启（issue #245 的长会话断写靠它）；agent 客户端可关（#273）。
-	c.Features.NarrationEnabled = true
+	// 私有改造：预告式收尾救援默认关（每次触发都多打一次上游，额度紧时省掉）；
+	// 长会话断写需要时在 config 的 features.narration_enabled 显式开。
+	c.Features.NarrationEnabled = false
 	// 加号绑定号池出口缺省开启：登录也走代理，落盘后钉成该号的固定绑定。
 	// 显式 false 回到「登录直连」，供出口不支持登录域名的部署（如只放行 workbuddy.cn
 	// 的线路登录 codebuddy.ai 站点会 503）按需关掉。
@@ -976,11 +993,14 @@ func Default() *Config {
 	c.Thinking.DefaultEffort = upstream.DefaultGatewayEffort
 	c.Thinking.ClientPriority = true
 	c.Thinking.OverrideScope = "level"
-	c.Pool.MaxInFlight = 3
-	// MaxInFlightGlobal 缺省 2：global 域 WAF 风控更紧，压低单号并发（WAF 403 修复
-	// P1-1）；0/负数 normalize 回落默认（与 max_in_flight 的 0=不限语义不同，分档键
-	// 的 0 没有合理语义，回退分档默认最稳）。
-	c.Pool.MaxInFlightGlobal = 2
+	// ==== 私有改造：单号在途并发 1 ====
+	// 企业端点（unvrd）按账号配额做准入，失败响应 456–1081ms、promptTokens=0，
+	// 属于服务端直接拒而不是慢队列；单号并发压到 1 能显著降低 429/14003 命中率。
+	c.Pool.MaxInFlight = 1
+	// global 域同口径压到 1（本改造默认不开 global，保留为一致默认值）。
+	c.Pool.MaxInFlightGlobal = 1
+	// 私有改造：选号策略显式缺省 weighted（权重随机），免得生成配置里留空靠回落。
+	c.Pool.SelectionStrategy = "weighted"
 	c.Pool.BreakerThreshold = 3
 	c.Pool.BreakerCooldown = "30m"
 	c.Pool.BreakerCooldownMax = "6h"
@@ -989,16 +1009,23 @@ func Default() *Config {
 	c.Pool.DegradeCooldownMax = "2h"
 	c.Pool.IdleWeightPerHour = 0.5
 	c.Pool.IdleWeightMax = 5.0
-	c.Pool.PreferExpiring = true
+	// 私有改造：快过期积分加权默认关。企业号 credits 常态为 0，无到期批次可加权，
+	// 开着只会让选号曲线空转；有真实余额的池子可在 config 显式开。
+	c.Pool.PreferExpiring = false
 	// 快过期窗口默认 30 天。7 天太窄：奖励积分的批次到期日普遍排在 2～4 周后，
 	// 窗口内常常一个号都不命中，加权形同未开（实测三号池最早批次 22/25/27 天后，
 	// credits_expiring 全 0，选号退化成普通加权）。窗口内是相对紧迫度，放宽不会
 	// 让紧迫度失真，只是把「今天到期 vs 四周后到期」也纳入同一条曲线。
-	c.Pool.ExpiringSoon = "720h"
+	c.Pool.ExpiringSoon = "168h"
 	// costTier 探索默认 30m（issue #136：垄断破除 + 搭车改道零新增请求）；"0" 关停。
 	c.Pool.CostExploreInterval = "30m"
 	// 窗口用量调度默认 1h（issue #112：热点号降权，把流量摊给闲置号）；"0" 关停。
 	c.Pool.BalanceWindow = "1h"
+	// ==== 私有改造：保留积分阈值默认 0 ====
+	// 上游缺省 10（余额 <=10 的号停止接单）。企业号 credits 常态为 0，按缺省会整池
+	// 判定「无健康账号」回 503；这里默认 0（关闭），余额真实的池子可显式调回。
+	zeroCredits := int64(0)
+	c.Pool.ReserveCredits = &zeroCredits
 	// 主动配额扫描默认关闭：每条线都要真发一次对话，是计费行为，必须显式开。
 	c.Pool.QuotaScanEnabled = false
 	c.Pool.QuotaScanIntervalMinutes = 360
@@ -1162,13 +1189,18 @@ func ParseConfig(raw []byte) (*Config, error) {
 // 安全默认优于示例占位符（listen 绑定 0.0.0.0，空 key 会把网关裸暴露给局域网）。
 // 返回生成的 key 供启动日志透出。已存在时经 O_EXCL 原子拒绝，绝不改写用户配置。
 func WriteDefault(path string) (string, error) {
-	raw := make([]byte, 18)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("gen api_key: %w", err)
-	}
-	key := "sk-" + base64.RawURLEncoding.EncodeToString(raw)
+	// 私有改造：优先生效 Default() 里的内置 key（首启生成的 config 也带同一把 key，
+	// 避免每台机器/每次重建都换 key 导致客户端要重配）；内置 key 为空时才随机生成。
 	c := Default()
-	c.APIKey = key
+	key := c.APIKey
+	if key == "" {
+		raw := make([]byte, 18)
+		if _, err := rand.Read(raw); err != nil {
+			return "", fmt.Errorf("gen api_key: %w", err)
+		}
+		key = "sk-" + base64.RawURLEncoding.EncodeToString(raw)
+		c.APIKey = key
+	}
 	migrateLegacyAuths(c.AuthDir) // 删掉旧 config 后重建也别把老账号丢在程序目录
 	_ = c.normalize()             // Default() 全合法，normalize 仅补齐 header/idle 超时的展示值
 	out, err := json.MarshalIndent(c, "", "  ")

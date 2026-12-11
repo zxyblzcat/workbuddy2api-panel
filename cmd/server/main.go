@@ -129,7 +129,10 @@ func main() {
 
 	// 升级后新增的配置项在旧 config.json 里是看不见的（运行时已按默认值生效，
 	// 但用户翻文件不知道有这个开关，issue #341）。只补缺的键，已有值不动。
-	if loadedFrom != "" {
+	// 私有改造：默认不回写 config.json。域名、内置密钥、并发/积分阈值、定时任务开关
+	// 等默认值已全部内建进源码，精简后的 config.json 就是最终形态，不必每次启动又被
+	// 自动补成几十项（否则删掉的键会立刻长回来）。需要旧行为时设 WB2A_CONFIG_AUTOFILL=1。
+	if loadedFrom != "" && os.Getenv("WB2A_CONFIG_AUTOFILL") == "1" {
 		if added, ferr := FillMissingConfigKeys(loadedFrom); ferr != nil {
 			log.Printf("[config] 补齐新配置项失败（不影响运行）：%v", ferr)
 		} else if len(added) > 0 {

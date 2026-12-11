@@ -1123,7 +1123,12 @@ func New() *Client {
 		// www.workbuddy.cn。生产实测（同一账号）：/v3/config、billing 汇总、chat
 		// 三条路径两个域返回一致，workbuddy.cn 对海外出口也不复位握手（见
 		// cmd/server/config.go 的 cn.chat_base 注释）。
-		ChatBaseCN: "https://www.workbuddy.cn",
+		// ==== 企业端点改造（unvrd）====
+		// 三个 CN base 全部指向企业端点，编译产物默认即企业版，不依赖 config 的
+		// cn.chat_base / cn.billing_base 覆盖。unvrd 与个人站共用同一套 /v2/*、
+		// /v3/* 路由，实测 chat、/v3/config、billing 均 200；要退回个人站时用
+		// config 显式覆盖这两个 base 即可，无需重新编译。
+		ChatBaseCN: "https://unvrd.copilot.qq.com",
 		// BillingBaseCN 改为 **www.workbuddy.cn**（2026-10-28，5.9.3 真机）。
 		//
 		// 客户端把 CN 侧**全部** billing / growth / activity 打到 workbuddy.cn，没有一条
@@ -1136,8 +1141,8 @@ func New() *Client {
 		// codebuddy.cn、桌面指纹在 chat 域、web 指纹在 workbuddy.cn」三分来点亮任务）。
 		// 按「以最新客户端为准」改为与客户端一致；需要退回旧口径时用
 		// config `cn.billing_base` 显式覆盖（见 cmd/server/config.go）。
-		BillingBaseCN: "https://www.workbuddy.cn",
-		WebBaseCN:     "https://www.workbuddy.cn",
+		BillingBaseCN: "https://unvrd.copilot.qq.com",
+		WebBaseCN:     "https://unvrd.copilot.qq.com",
 		// GlobalEnabled 缺省 true（与 config global.enabled 缺省 true 一致；纯 CN 部署行为不变：
 		// CN 账号恒判 cn，global base 只在 realm=global 的账号上被使用）。
 		GlobalEnabled: true,
@@ -1409,7 +1414,8 @@ func (c *Client) webBase(a *auth.Auth) string {
 	if c.WebBaseCN != "" {
 		return c.WebBaseCN
 	}
-	return "https://www.workbuddy.cn"
+	// 兜底同样指向企业端点（与 New() 里的 WebBaseCN 缺省值保持一致）。
+	return "https://unvrd.copilot.qq.com"
 }
 
 // decodeResponseBody 按 Content-Encoding 解压响应体。
@@ -2807,7 +2813,11 @@ func (c *Client) fetchV3ConfigModelMap(a *auth.Auth, ua string) (map[string]Mode
 		req.Header.Set("X-User-Id", a.UID)
 	}
 	req.Header.Set("X-Domain", v3ConfigDomain(a, c.chatBase(a)))
-	req.Header.Set("X-Product", "SaaS")
+	// 企业端点（unvrd.copilot.qq.com）按 Cloud-Hosted 分发模型目录：
+	// 实测同一 token 下 X-Product=SaaS 返回 200 但 models=0/agents=0（空目录），
+	// 只有 Cloud-Hosted 才下发 26 个模型 / 13 个 agent。个人站两种都返回数据，
+	// 故此处固定 Cloud-Hosted 对两站均安全。
+	req.Header.Set("X-Product", "Cloud-Hosted")
 	// X-Request-ID：5.9.3 真机 /v3/config 必带（9 条全有，纯随机 32 hex）。
 	req.Header.Set("X-Request-ID", session.NewTraceID())
 	// X-CodeBuddy-Request：客户端 /v3/config **不发**，故不注入（旧实现发了）。
