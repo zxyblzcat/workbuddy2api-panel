@@ -215,7 +215,7 @@ func main() {
 		return 0
 	}
 
-	up := upstream.New()
+	up := upstream.NewWithProxy(cfg.Upstream.OutboundProxy)
 
 	// 出站 ClientHello 指纹档位：默认 node（复刻官方 Node/OpenSSL 的 JA3/JA4）。
 	// 配 go 才退回 crypto/tls 原生形态——唯一用途是指纹导致握手异常时紧急回滚。
@@ -1286,6 +1286,7 @@ func restartRequiredFields(current, next *Config) []string {
 	changed("upstream.header_timeout_seconds", current.Upstream.HeaderTimeoutSeconds, next.Upstream.HeaderTimeoutSeconds)
 	changed("upstream.idle_timeout_seconds", current.Upstream.IdleTimeoutSeconds, next.Upstream.IdleTimeoutSeconds)
 	changed("upstream.user_agent", current.Upstream.UserAgent, next.Upstream.UserAgent)
+	changed("upstream.outbound_proxy", current.Upstream.OutboundProxy, next.Upstream.OutboundProxy)
 	changed("upstream.client_version", current.Upstream.ClientVersion, next.Upstream.ClientVersion)
 	changed("upstream.cli_version", current.Upstream.CliVersion, next.Upstream.CliVersion)
 	changed("upstream.client_name", current.Upstream.ClientName, next.Upstream.ClientName)

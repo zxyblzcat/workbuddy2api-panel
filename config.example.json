@@ -79,6 +79,8 @@
   "upstream": {
     "timeout_seconds": 120,
     "tls_fingerprint": "node",
+    "_comment_outbound_proxy": "全局出站代理；空 = 回落环境变量 HTTP_PROXY/HTTPS_PROXY；都空 = 直连。企业端点白名单场景可填 http://网关:7897。走代理时 ClientHello 指纹复刻自动关闭；改动需重启。",
+    "outbound_proxy": "",
     "header_timeout_seconds": 120,
     "model_header_timeout_seconds": {
       "glm-5.3-flash": 240,

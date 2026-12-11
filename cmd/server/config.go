@@ -290,6 +290,11 @@ type Config struct {
 		// 默认 node：不配也走复刻，避免"忘了配就裸奔"。
 		// 选 go 的唯一理由是指纹复刻导致握手异常时紧急回滚。
 		TLSFingerprint string `json:"tls_fingerprint"`
+		// OutboundProxy 全局出站 HTTP(S) 代理 URL（如 http://192.168.1.1:7897）。
+		// 企业端点只放行白名单出口 IP，经代理 CONNECT 隧道出网可换出口。
+		// 空 = 回落环境变量 HTTP(S)_PROXY；都空 = 直连。改动需重启进程。
+		// 注意：走代理时 ClientHello 指纹复刻自动关闭（企业端点不校验指纹）。
+		OutboundProxy string `json:"outbound_proxy"`
 		// HeaderTimeoutSeconds 聊天 SSE 首字节前（响应头）上限；<=0 回落 TimeoutSeconds。
 		HeaderTimeoutSeconds int `json:"header_timeout_seconds"`
 		// ModelHeaderTimeoutSeconds 按模型覆盖首字节上限（秒）。键可带 realm: 前缀
@@ -1732,6 +1737,13 @@ func (c *Config) normalize() error {
 	}
 	if c.Upstream.TimeoutSeconds <= 0 {
 		c.Upstream.TimeoutSeconds = 120
+	}
+	if raw := strings.TrimSpace(c.Upstream.OutboundProxy); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") {
+			return fmt.Errorf("upstream.outbound_proxy: 需要 http(s):// 或 socks5:// 地址")
+		}
+		c.Upstream.OutboundProxy = raw
 	}
 	// header 缺省回落 timeout（保"首字节前换号"既有语义）；idle 缺省走内置大值。
 	// 任务书约定：0 一律视为"未设置"走默认，真正的"禁用"留待后续（避免歧义）。

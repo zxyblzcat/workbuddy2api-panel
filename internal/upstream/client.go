@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1107,11 +1108,39 @@ type CreditObserver func(uid string, credits int64)
 // New 生产默认值。Transport 由 newTransport() 集中构造（连接层加固：真正禁 h2 /
 // TLS 握手超时 / 短 keepalive 探测 / 失败清池，参数见 transport.go——吸收上游
 // kongjianguan 4 连击实测经验）。
-func New() *Client {
+func New() *Client { return NewWithProxy("") }
+
+// NewWithProxy 在 New 的基础上接受显式出站代理 URL；空串时回落到环境变量。
+func NewWithProxy(proxyURL string) *Client {
 	d := newDialer()
 	tr := newTransport()
 	tr.DialContext = d.DialContext
 	tr.DialTLSContext = newTLSDialer(d, nil, TLSFingerprintNode)
+	// 企业端点（如 unvrd.copilot.qq.com）只放行白名单出口 IP，直连会回
+	// {"code":10081,"msg":"ip x.x.x.x not in whitelist"}；容器部署时只能经
+	// HTTP(S) 代理的 CONNECT 隧道出网。Transport 一旦设 Proxy 就不再走
+	// DialTLSContext（TLS 由 Transport 自握），ClientHello 指纹复刻失效——企业
+	// 端点不校验指纹，故只在显式配置代理时切到该路径。
+	// 代理来源优先级：面板配置 > 环境变量；都空则直连。
+	proxy := strings.TrimSpace(proxyURL)
+	fromEnv := false
+	if proxy == "" {
+		proxy = envProxy()
+		fromEnv = true
+	}
+	if proxy != "" {
+		if fromEnv {
+			tr.Proxy = http.ProxyFromEnvironment // 保留 NO_PROXY 语义
+		} else if u, err := url.Parse(proxy); err == nil && u.Host != "" {
+			tr.Proxy = http.ProxyURL(u)
+		}
+		tr.DialTLSContext = nil
+		src := "配置"
+		if fromEnv {
+			src = "环境变量"
+		}
+		log.Printf("[upstream] 出站经代理 %s（来源 %s，ClientHello 指纹复刻按代理路径关闭）", proxy, src)
+	}
 	c := &Client{
 		HTTP:           &http.Client{Timeout: 120 * time.Second, Transport: tr},
 		ChatHTTP:       &http.Client{Timeout: 0, Transport: tr},
@@ -3491,4 +3520,14 @@ func IsAlreadyCheckin(err error) bool {
 
 func truncate(s string, n int) string {
 	return logfmt.Truncate(s, n)
+}
+
+// envProxy 返回生效的出站代理地址（大小写两种写法都认），空串 = 直连。
+func envProxy() string {
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
 }

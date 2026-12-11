@@ -2250,6 +2250,9 @@ details.box > summary.box-sum .note { color: var(--ink-3); font-size: 12px; }
               <label class="fld"><span class="lb">出站 User-Agent</span>
                 <input name="user_agent" placeholder="留空 = CLI/2.63.2 CodeBuddy/2.63.2">
                 <span class="hint">影响官网积分记录「使用端」显示；需重启</span></label>
+              <label class="fld"><span class="lb">出站代理</span>
+                <input name="outbound_proxy" placeholder="http://192.168.1.1:7897">
+                <span class="hint">全部出站请求走此代理（http/https/socks5）；空 = 回落环境变量 HTTP_PROXY/HTTPS_PROXY；需重启。走代理时 ClientHello 指纹复刻自动关闭</span></label>
             </div>
             <div class="hr"></div>
             <div class="grid2">
