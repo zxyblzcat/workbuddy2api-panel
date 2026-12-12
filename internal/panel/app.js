@@ -8323,3 +8323,128 @@ async function releaseRestriction() {
 if ($('btnRestrictRelease')) $('btnRestrictRelease').onclick = releaseRestriction;
 if ($('btnQuotaScan')) $('btnQuotaScan').onclick = runQuotaScan;
 if ($('qsQ')) $('qsQ').oninput = () => renderQuotaScan({ rows: qsRows, enabled: true });
+
+/* ── Apple 风格流体交互（全站） ──────────────────────────────────────
+   独立 IIFE，不进入任何测试切片。原则：从当前值起动、可随时打断、阻尼临界、
+   尊重 prefers-reduced-motion。所有分段控件的选中块在按钮间滑行，卡片按下回弹。 */
+(function () {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let refreshSX = 1, refreshVel = 0;
+
+  // 临界阻尼弹簧：从 presentation(当前) 值起，响应 0.4s 左右，无过冲。
+  function springRefresh(from, to, velocity) {
+    const el = document.getElementById('btnUsage');
+    if (!el) return;
+    const paint = v => { el.style.transform = 'scale(' + v + ')'; refreshSX = v; };
+    if (reduce.matches) { paint(to); return; }
+    const omega = 12, zeta = 1;
+    let x = from, v = velocity || 0, last = performance.now();
+    const step = now => {
+      const dt = Math.min(.032, (now - last) / 1000); last = now;
+      const a = -omega * omega * (x - to) - 2 * zeta * omega * v;
+      v += a * dt; x += v * dt;
+      if (Math.abs(x - to) < .2 && Math.abs(v) < 2) { paint(to); return; }
+      paint(x); requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // 分段控件：为两个 tab 组各放一个滑行选中块，位置随 .on 按钮变化。
+  function wireTabs(group) {
+    if (!group || group.dataset.apReady) return;
+    group.dataset.apReady = '1';
+    group.style.position = 'relative';
+    const slider = document.createElement('span');
+    slider.className = 'ap-slider'; slider.setAttribute('aria-hidden', 'true');
+    group.appendChild(slider);
+    let cur = null, token = 0, lastDim = null, lastW = -1;
+    const place = (x, w) => { slider.style.width = w + 'px'; slider.style.transform = 'translateX(' + x + 'px)'; };
+    const ensure = () => {
+      if (!slider.isConnected) {
+        group.appendChild(slider);
+        cur = null; lastDim = null; lastW = -1;
+      }
+    };
+    const activeBtn = () => group.querySelector('button.on, button[aria-pressed="true"], button[aria-selected="true"]');
+    const measure = () => {
+      ensure();
+      const on = activeBtn();
+      if (!on || !on.offsetWidth) return; // 视图隐藏时按钮宽度为 0，跳过以免写入 0px
+      // 选中态可能重建整段按钮，用 data-* 或文本做键，避免对象引用失效。
+      const key = on.dataset.realm || on.dataset.dim || on.dataset.ltab || on.dataset.mode || on.dataset.tab || on.textContent;
+      // 滑块的 left 是 3px inset，button.offsetLeft 相对 group 的 padding box；对齐到 border box。
+      const target = { x: on.offsetLeft - group.clientLeft, w: on.offsetWidth, el: on };
+      if (reduce.matches) { place(target.x, target.w); cur = target.x; lastDim = key; lastW = target.w; return; }
+      if (lastDim === key && Math.abs(target.w - lastW) < .5) return;
+      // 同一目标已在飞行中时不重启，避免 token 反复自增让所有动画都自行退出。
+      if (lastDim === key && Math.abs((cur == null ? target.x : cur) - target.x) > .3 && token > 0) return;
+      lastDim = key; lastW = target.w;
+      // 从当前 presentation 值(滑块的 inline transform)起动，避免共享状态竞态。
+      const m = /translateX\((-?[\d.]+)px\)/.exec(slider.style.transform || '');
+      let x = m ? parseFloat(m[1]) : (cur == null ? target.x : cur);
+      let v = 0;
+      cur = x;
+      token++; const mine = token;
+      const animate = now => {
+        if (mine !== token) return; // 旧动画被打断，从各自当前值自然退出
+        const dt = Math.min(.032, (now - (animate.last || now)) / 1000);
+        animate.last = now;
+        const omega = 14, zeta = 1;
+        const a = -omega * omega * (x - target.x) - 2 * omega * v;
+        v += a * dt; x += v * dt;
+        cur = x;
+        place(x, target.w);
+        if (Math.abs(x - target.x) < .3 && Math.abs(v) < 3) { cur = target.x; place(target.x, target.w); return; }
+        requestAnimationFrame(animate);
+      };
+      animate.last = performance.now();
+      if (Math.abs(x - target.x) < .3) { cur = target.x; place(cur, target.w); }
+      else requestAnimationFrame(animate);
+    };
+    // tab 按钮是整段 innerHTML 重建的，用轻量轮询替代 MutationObserver。
+    setInterval(measure, 120);
+    addEventListener('resize', measure);
+    measure();
+  }
+
+  function init() {
+    // 所有分段控件：用量维度/积分维度、账号域、配置域、日志页签、余额域、
+    // 模型限流模式、添加账号 tab —— 统一滑行指示器。
+    document.querySelectorAll('.vtabs, .seg, .ml-mode, .tabs').forEach(wireTabs);
+
+    // 所有视图：卡片按下立即反馈，抬起回弹。
+    document.addEventListener('pointerdown', ev => {
+      const card = ev.target.closest && ev.target.closest('.kpi, .hero-card, .pk-card');
+      if (!card) return;
+      card.classList.add('ap-press');
+    }, true);
+    const release = ev => {
+      const card = ev.target.closest && ev.target.closest('.kpi, .hero-card, .pk-card');
+      if (card) card.classList.remove('ap-press');
+    };
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+
+    // 所有紧凑按钮：按下缩到 0.96，抬起以临界弹簧回到 1。
+    document.addEventListener('pointerdown', ev => {
+      const b = ev.target.closest && ev.target.closest('button.xs');
+      if (!b || b.disabled) return;
+      b.style.transform = 'scale(.96)';
+    }, true);
+    const btnRelease = ev => {
+      const b = ev.target.closest && ev.target.closest('button.xs');
+      if (b) b.style.transform = '';
+    };
+    document.addEventListener('pointerup', btnRelease, true);
+    document.addEventListener('pointercancel', btnRelease, true);
+
+    refreshSX = 1; refreshVel = 0;
+    const refresh = document.getElementById('btnUsage');
+    if (refresh) {
+      refresh.addEventListener('pointerdown', () => { refresh.style.transform = 'scale(.96)'; refreshSX = .96; refreshVel = 0; });
+      refresh.addEventListener('pointerup', () => springRefresh(refreshSX, 1, refreshVel));
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

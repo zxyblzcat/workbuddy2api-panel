@@ -46,6 +46,14 @@
   --err: #f87171;
   --shadow: 0 1px 2px rgba(0,0,0,.35), 0 10px 28px -14px rgba(0,0,0,.65);
   --radius: 12px;
+  /* ── Apple 风格材质 token（全局，所有视图共用；主题由 data-theme 控制）── */
+  --ap-glass: color-mix(in srgb, var(--surface) 72%, transparent);
+  --ap-glass-2: color-mix(in srgb, var(--surface-2) 66%, transparent);
+  --ap-hairline: color-mix(in srgb, var(--ink) 12%, transparent);
+  --ap-lift: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent),
+             0 18px 44px -24px color-mix(in srgb, var(--ink) 32%, transparent);
+  --ap-ease: cubic-bezier(.2, .8, .2, 1);
+  --ap-response: .4s;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
@@ -659,8 +667,117 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   .stat { border-right: none; border-bottom: 1px solid var(--line-soft); }
 }
 
-  /* ── 用量视图 ───────────────────────────────────────────────────── */
-  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* ── Apple 风格视图重编码（用量页为样板，其余视图共享 token 与交互）────
+     沿用面板 token，主题由 data-theme 控制；动效只改 transform/opacity，
+     并在 reduced-motion / reduced-transparency 下退化。 */
+  section.view {
+    position: relative; isolation: isolate;
+  }
+  #view-usage { padding-top: 30px; }
+  /* 触摸/指针反馈落在按下瞬间（响应性），持续 1:1 由 .ap-press 类接管。 */
+  section.view button, section.view select, section.view input { -webkit-tap-highlight-color: transparent; }
+  section.view .box, section.view .uschart {
+    background: var(--ap-glass);
+    border: 1px solid var(--ap-hairline);
+    box-shadow: var(--ap-lift);
+    backdrop-filter: saturate(160%) blur(18px);
+    -webkit-backdrop-filter: saturate(160%) blur(18px);
+    border-radius: 22px;
+    transition: transform var(--ap-response) var(--ap-ease), box-shadow var(--ap-response) var(--ap-ease);
+    transform-origin: 50% 0;
+  }
+  section.view .box { margin-bottom: 20px; overflow: hidden; }
+  section.view .box > header {
+    padding: 16px 22px; border-bottom: 1px solid var(--line-soft);
+  }
+  #view-usage > .box > header h3 { font-size: 15px; letter-spacing: -.015em; }
+  /* 标题层次：大标题负字距、紧行高；副标题偏轻。 */
+  #view-usage .ap-hero { display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 16px 24px; flex-wrap: wrap; margin-bottom: 22px; padding: 4px 6px 0; }
+  #view-usage .ap-hero h2 { font-size: 30px; line-height: 1.1; font-weight: 700;
+    letter-spacing: -.025em; font-optical-sizing: auto; }
+  #view-usage .ap-hero p { margin-top: 6px; font-size: 13px; color: var(--ink-2); letter-spacing: .005em; }
+  #view-usage .ap-hero-actions { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  /* 指标卡：按 presentation value 做悬停抬升，按下回落；无边界硬停。 */
+  #view-usage .kpi {
+    background: var(--ap-glass-2); border: 1px solid var(--ap-hairline);
+    border-radius: 16px; padding: 14px 16px 14px 18px;
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent) inset;
+    transition: transform var(--ap-response) var(--ap-ease), box-shadow var(--ap-response) var(--ap-ease);
+    will-change: auto;
+  }
+  #view-usage .kpi:hover { transform: translateY(-2px); box-shadow: var(--ap-lift); }
+  #view-usage .kpi.ap-press { transform: translateY(0) scale(.985); }
+  #view-usage .kpi::before {
+    top: 14px; bottom: 14px; left: 0; width: 3px; border-radius: 0 3px 3px 0;
+  }
+  #view-usage .kpi .k { font-size: 11px; letter-spacing: .01em; }
+  #view-usage .kpi .v { font-size: 23px; letter-spacing: -.025em; }
+  #view-usage .kpi .s { font-size: 10.5px; }
+  /* 分段控件：选中态沿手势方向“滑”过去，而不是瞬间换色。 */
+  section.view .vtabs { position: relative; overflow: hidden; background: var(--ap-glass-2);
+    border-color: var(--ap-hairline); border-radius: 11px; }
+  section.view .vtabs button { position: relative; z-index: 1; border-radius: 8px;
+    transition: color .2s var(--ap-ease), transform .2s var(--ap-ease); }
+  section.view .vtabs button:active { transform: scale(.96); }
+  section.view .ap-slider {
+    position: absolute; z-index: 0; top: 3px; bottom: 3px; left: 3px;
+    border-radius: 8px; background: var(--accent-ink-soft, color-mix(in srgb, var(--accent) 18%, transparent));
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    pointer-events: none; /* 位移动画由 JS 弹簧从当前值驱动，避免 CSS transition 与之打架 */
+  }
+  section.view .vtabs button.on, section.view .vtabs button[aria-selected="true"] {
+    background: transparent; color: var(--ink); box-shadow: none;
+  }
+  section.view .vtabs .cnt { transition: none; }
+  /* 非 .vtabs 的分段控件（余额趋势 .seg、模型限流 .ml-mode、添加账号 .tabs）：
+     同样用按下即反馈 + 选中态强调，滑行指示器由 JS 注入 .ap-wired。 */
+  section.view .seg, section.view .ml-mode, section.view .tabs { position: relative; overflow: hidden; }
+  section.view .seg button, section.view .ml-mode button, section.view .tabs .tab {
+    position: relative; z-index: 1;
+    transition: transform .2s var(--ap-ease), color .2s var(--ap-ease), background-color .2s var(--ap-ease);
+  }
+  section.view .seg button:active, section.view .ml-mode button:active,
+  section.view .tabs .tab:active { transform: scale(.96); }
+  section.view .seg button[aria-pressed="true"],
+  section.view .ml-mode button.on,
+  section.view .tabs .tab.on { background: transparent; box-shadow: none; }
+  /* 紧凑按钮：按下即高亮，抬起按当前值继续，不做固定时长脚本。 */
+  section.view button.xs:not(.primary) { background: var(--ap-glass-2); border-color: var(--ap-hairline); }
+  section.view button.xs:active { transform: scale(.96); }
+  section.view .trange select, section.view .trange input,
+  section.view select { background: var(--ap-glass-2); border-color: var(--ap-hairline); }
+  /* 表格：表头/斑马纹半透明，行悬停连续反馈。 */
+  section.view .acc th { background: var(--ap-glass-2); border-bottom-color: var(--ap-hairline); }
+  section.view .acc.zebra tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 42%, transparent); }
+  section.view .acc tbody tr { transition: background .18s var(--ap-ease); }
+  section.view .uschart {
+    border-radius: 16px; background: var(--ap-glass-2);
+    border: 1px solid var(--ap-hairline); box-shadow: none;
+  }
+  section.view .uschart-hd { border-bottom-color: var(--line-soft); }
+  /* 滚动边缘用渐变遮蔽，不画硬分割线。 */
+  section.view .tbl-wrap {
+    mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+  }
+  @media (max-width: 700px) {
+    #view-usage { padding-top: 22px; }
+    #view-usage .ap-hero { align-items: flex-start; }
+    #view-usage .ap-hero h2 { font-size: 25px; }
+    #view-usage .ap-hero-actions { width: 100%; justify-content: space-between; }
+    section.view .box > header { padding: 13px 15px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    section.view .box, section.view .kpi, section.view .vtabs button,
+    section.view .vtabs .ap-slider, section.view button.xs { transition-duration: .01ms !important; }
+    #view-usage .kpi:hover, #view-usage .kpi.ap-press, section.view button.xs:active { transform: none; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    section.view { --ap-glass: var(--surface); --ap-glass-2: var(--surface-2); }
+    section.view .box, section.view .uschart, #view-usage .kpi { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+  #view-usage .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 10px; padding: 14px 18px 16px; }
   .kpis.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .kpis.k8 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
@@ -1730,13 +1847,21 @@ details.box > summary.box-sum .note { color: var(--ink-3); font-size: 12px; }
 
     <!-- 用量 -->
     <section class="view" id="view-usage" hidden>
+      <div class="ap-hero">
+        <div>
+          <h2>用量</h2>
+          <p>请求、Token 与积分消耗，按选定时间窗口统计</p>
+        </div>
+        <div class="ap-hero-actions">
+          <span class="trange" id="usRange"></span>
+          <button class="xs primary" id="btnUsage">刷新数据</button>
+        </div>
+      </div>
       <div class="box">
         <header>
           <h3>用量总览</h3>
           <span class="grow"></span>
           <span class="note" id="usNote">—</span>
-          <span class="trange" id="usRange"></span>
-          <button class="xs" id="btnUsage">刷新</button>
         </header>
         <div class="kpis k8" id="usStats"></div>
         <div class="pad">
