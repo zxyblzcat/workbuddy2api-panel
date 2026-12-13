@@ -4012,7 +4012,16 @@ function renderUsageChart(series) {
     if (p.rate !== null) hasHit = true;
   }
 
-  const W = 1200, H = 200, PL = 58, PR = hasHit ? 34 : 14, PT = 18, PB = 30;
+  // 手机宽度下若沿用 1200×200 的 viewBox，svg 按容器宽度缩到 ~350px 后高度只剩
+  // 58px，10px 的刻度字被压到 ~3px，完全没有可读性。窄屏改用更高的坐标系：
+  // 图上刻度仍是 10px 逻辑像素、按容器宽度等比缩放后约 7-8px，柱状图也够高。
+  const narrowChart = typeof window !== 'undefined' && window.innerWidth && window.innerWidth <= 700;
+  const W = narrowChart ? 480 : 1200;
+  const H = narrowChart ? 320 : 200;
+  const PL = narrowChart ? 46 : 58;
+  const PR = hasHit ? (narrowChart ? 30 : 34) : 14;
+  const PT = narrowChart ? 22 : 18;
+  const PB = narrowChart ? 40 : 30;
   const iw = W - PL - PR, ih = H - PT - PB;
 
   const t0 = pts[0].t;
@@ -4100,11 +4109,14 @@ function renderUsageChart(series) {
   }
 
   // 峰值标注：柱子够窄时文字压在柱顶，够宽时贴右侧避免和柱体重叠。
+  // 贴左边界时不能用 middle + clamp 到 PL（会把文字往左推到 Y 轴刻度上），
+  // 而要用 start 从柱顶往右排——否则窄屏下「峰值 8.27M」正好压住左上角的刻度。
   {
     const px = xOf(peak.t);
     const py = yOf(peak.tt);
-    const anchor = px > W - PR - 90 ? 'end' : 'middle';
-    out += '<text class="tk-peak" x="' + Math.max(PL, Math.min(W - PR, px)).toFixed(1) +
+    const anchor = px < PL + 40 ? 'start' : (px > W - PR - 90 ? 'end' : 'middle');
+    const labelX = anchor === 'start' ? px : Math.max(PL, Math.min(W - PR, px));
+    out += '<text class="tk-peak" x="' + labelX.toFixed(1) +
            '" y="' + Math.max(10, py - 5).toFixed(1) + '" text-anchor="' + anchor + '">' +
            '峰值 ' + fmtTok(peak.tt) + '</text>';
   }
@@ -8408,6 +8420,19 @@ if ($('qsQ')) $('qsQ').oninput = () => renderQuotaScan({ rows: qsRows, enabled: 
   }
 
   function init() {
+    // 视口越过 700px 断点时图表会换一套 viewBox（窄屏 480×320 / 宽屏 1200×200），
+    // 若只等下次刷新，旋转手机或桌面缩窗后会一直沿用旧坐标系，刻度小到看不清。
+    // 这里只重画已经缓存的用量数据，不发请求。
+    let chartNarrow = typeof window !== 'undefined' && window.innerWidth <= 700;
+    addEventListener('resize', () => {
+      const nowNarrow = typeof window !== 'undefined' && window.innerWidth <= 700;
+      if (nowNarrow === chartNarrow) return;
+      chartNarrow = nowNarrow;
+      if (typeof usageData !== 'undefined' && usageData && Array.isArray(usageData.series)) {
+        renderUsageChart(usageData.series);
+      }
+    });
+
     // 所有分段控件：用量维度/积分维度、账号域、配置域、日志页签、余额域、
     // 模型限流模式、添加账号 tab —— 统一滑行指示器。
     document.querySelectorAll('.vtabs, .seg, .ml-mode, .tabs').forEach(wireTabs);

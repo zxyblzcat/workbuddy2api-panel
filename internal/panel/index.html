@@ -651,7 +651,7 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   .topbar h2, .topbar .sep, .topbar .meta { white-space: nowrap; }
   .topbar .grow { display: none; }
   .view { padding: 14px 12px 60px; }
-  table.acc { display: block; overflow-x: auto; white-space: nowrap; }
+  /* 表格横滑交给 .tbl-wrap：这里不再把 table 改成 display:block（会破坏表头/列对齐）。 */
   .chips { display: flex; min-width: 0; overflow-x: auto; padding-bottom: 2px; }
   .chips .chip { flex: none; }
   button.xs { height: auto; padding: 6px 12px; }
@@ -665,6 +665,38 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   .tst { max-width: none; }
   .box header { flex-wrap: wrap; row-gap: 6px; }
   .stat { border-right: none; border-bottom: 1px solid var(--line-soft); }
+  /* 顶栏在窄屏已经是 flex-wrap：让版本号/说明占满一行，右侧图标等距排开，
+     不再被中间那块空白 grow 拉散（grow 已在上面隐藏）。 */
+  .topbar > h2 { flex: 0 0 auto; }
+  .topbar .meta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .icon { flex: 0 0 auto; }
+  /* 筛选条里的控件在手机上改等宽流式排列；搜索框不再抢 200px 固定宽度。 */
+  .fbar, .events-filter-bar {
+    padding: 9px 12px !important;
+    gap: 6px 8px !important;
+  }
+  .fbar > input, .fbar > select,
+  .events-filter-bar input, .events-filter-bar select {
+    flex: 1 1 130px;
+    min-width: 0 !important;
+    width: auto !important;
+    max-width: 100%;
+  }
+  .events-filter-bar > button { flex: 0 0 auto; }
+  /* 日志子页签允许横向滑动，选中项不被挤成两字一行。 */
+  .log-tabs-bar { flex-wrap: wrap; gap: 8px; }
+  .log-tabs-bar .vtabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  /* 表单页的成对字段在手机上改单列，避免两个输入框并排后每个只剩一半宽。 */
+  .proxy-fields, .ml-form, .rule-pick { grid-template-columns: minmax(0, 1fr) !important; }
+  .realm-row { flex-wrap: wrap; gap: 6px 14px; }
+  .rm-row { flex-wrap: wrap; }
+  .rm-row .rm-who { flex: 1 1 100%; }
+  /* 券码/包卡在手机上占满整行，字号跟随容器，不再保留 200px 下限。 */
+  .pk-card { flex: 1 1 100%; min-width: 0; }
+  /* 弹脚按钮换行，长文案不会被挤掉。 */
+  .dlg footer { flex-wrap: wrap; }
+  /* Toast 贴底显示但不挡住最后一屏内容。 */
+  #toasts { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
 }
 
   /* ── Apple 风格视图重编码（用量页为样板，其余视图共享 token 与交互）────
@@ -761,12 +793,34 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
     mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
   }
+  /* 手机上表格只能看到前几列，右侧加一条可横滑提示（贴在滚动容器右缘）。 */
+  @media (max-width: 760px) {
+    section.view .tbl-wrap { position: relative; }
+    section.view .tbl-wrap::after {
+      content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 24px;
+      background: linear-gradient(to left, color-mix(in srgb, var(--surface) 65%, transparent), transparent);
+      pointer-events: none;
+    }
+  }
   @media (max-width: 700px) {
     #view-usage { padding-top: 22px; }
     #view-usage .ap-hero { align-items: flex-start; }
     #view-usage .ap-hero h2 { font-size: 25px; }
     #view-usage .ap-hero-actions { width: 100%; justify-content: space-between; }
     section.view .box > header { padding: 13px 15px; }
+    /* 图表卡头：标题与说明各占一行，图例独占一行，不再挤成竖排碎字。 */
+    #view-usage .uschart-hd { flex-wrap: wrap; gap: 6px 10px; }
+    #view-usage .uschart-hd .lb { flex: none; }
+    #view-usage .uschart-hd .note {
+      flex: 1 1 100%; order: 3; min-width: 0;
+      white-space: normal; overflow-wrap: anywhere;
+    }
+    #view-usage .uschart-hd > .grow { display: none; }
+    #view-usage .uschart-hd .legend {
+      flex: 1 1 100%; order: 2; flex-wrap: wrap; white-space: normal;
+    }
+    #view-usage .kpi .v { font-size: clamp(16px, 5.4vw, 20px); }
+    #view-usage .kpi .s { white-space: normal; line-height: 1.35; }
   }
   @media (prefers-reduced-motion: reduce) {
     section.view .box, section.view .kpi, section.view .vtabs button,
@@ -785,11 +839,22 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   .kpis.pk-kpis .kpi {
     background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow);
   }
+  /* 窄屏规则必须带上 #view-usage：默认的 `#view-usage .kpis`（ID 选择器）优先级
+     高于裸 `.kpis.k8`，只写后者会让手机端仍按 8 列挤成一条，卡片文字被截断。 */
   @media (max-width: 1180px) {
-    .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .kpis.k8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #view-usage .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #view-usage .kpis.k8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
-  @media (max-width: 700px) { .kpis, .kpis.k4, .kpis.k8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 700px) {
+    #view-usage .kpis, #view-usage .kpis.k4, #view-usage .kpis.k8 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 380px) {
+    #view-usage .kpis, #view-usage .kpis.k4, #view-usage .kpis.k8 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .kpi {
     position: relative; min-width: 0; overflow: hidden;
     background: var(--surface-2); border: 1px solid var(--line-soft);
@@ -802,7 +867,11 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   .kpi .k { font-size: 11.5px; color: var(--ink-3); white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
   .kpi .v { font: 650 22px/1.15 var(--mono); font-variant-numeric: tabular-nums;
-    letter-spacing: -.02em; margin-top: 5px; white-space: nowrap; }
+    letter-spacing: -.02em; margin-top: 5px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  @media (max-width: 700px) {
+    .kpi .v { font-size: clamp(16px, 5.4vw, 20px); }
+  }
   .kpi .s { font-size: 11px; color: var(--ink-3); margin-top: 4px; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; }
   .kpi.c-accent { --kpi-c: var(--accent); } .kpi.c-accent .v { color: var(--accent); }

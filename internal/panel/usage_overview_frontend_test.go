@@ -170,7 +170,9 @@ func TestUsageOverviewK8Grid(t *testing.T) {
 	if !strings.Contains(html, ".kpis.k8 { grid-template-columns: repeat(8") {
 		t.Fatal("缺少 .kpis.k8 八列栅格规则")
 	}
-	if !strings.Contains(html, "@media (max-width: 700px) { .kpis, .kpis.k4, .kpis.k8 {") {
-		t.Fatal("窄屏断点应把 k8 一并折成 2 列")
+	// 窄屏断点必须带 #view-usage：默认 `#view-usage .kpis` 是 ID 选择器，
+	// 优先级高于裸 `.kpis.k8`，只写后者在手机上会被压过去，八张卡又挤成一行。
+	if !strings.Contains(html, "#view-usage .kpis, #view-usage .kpis.k4, #view-usage .kpis.k8 {") {
+		t.Fatal("窄屏断点应把 k8 / k4 一并折成 2 列，并覆盖 ID 选择器优先级")
 	}
 }

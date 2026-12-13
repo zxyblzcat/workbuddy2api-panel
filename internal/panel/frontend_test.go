@@ -830,7 +830,15 @@ const series = [
 ];
 ctx.renderUsageChart(series);
 const svg = host.innerHTML;
+// 窄屏（手机）用更高的 viewBox：1200×200 缩到 ~350px 后高度只剩 58px，
+// 10px 刻度字缩到 3px 完全不可读；窄屏改为 480×320 才有可读的柱高和刻度。
+global.window = { innerWidth: 390 };
+ctx.window = global.window;
+ctx.renderUsageChart(series);
+const narrowSvg = host.innerHTML;
 process.stdout.write(JSON.stringify({
+  narrowViewBox: narrowSvg.includes('viewBox="0 0 480 320"'),
+  wideViewBox: svg.includes('viewBox="0 0 1200 200"'),
   hasUsbar: svg.includes('class="usbar"'),
   hasBareBar: /class="bar"/.test(svg),
   hasGradient: svg.includes('usGradP') && svg.includes('usGradC'),
@@ -858,7 +866,7 @@ process.stdout.write(JSON.stringify({
 	if err != nil {
 		t.Fatalf("usage chart node test failed: %v\n%s", err, out)
 	}
-	const want = `{"hasUsbar":true,"hasBareBar":false,"hasGradient":true,"barCount":6,"hasPeak":true,"hasAvg":true,` +
+	const want = `{"narrowViewBox":true,"wideViewBox":true,"hasUsbar":true,"hasBareBar":false,"hasGradient":true,"barCount":6,"hasPeak":true,"hasAvg":true,` +
 		`"barTitles":3,"bareTitles":0,"titleHasOwnReq":true,"emptyState":true}`
 	if strings.TrimSpace(string(out)) != want {
 		t.Fatalf("usage chart=%s\nwant %s", out, want)
