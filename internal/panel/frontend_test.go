@@ -2606,7 +2606,7 @@ func TestAppJSAllCalledFunctionsDefined(t *testing.T) {
 	builtins := map[string]bool{
 		"Number": true, "String": true, "Boolean": true, "Array": true, "Object": true,
 		"Math": true, "JSON": true, "Date": true, "Promise": true, "Map": true, "Set": true,
-		"WeakMap": true, "WeakSet": true,
+		"WeakMap": true, "WeakSet": true, "MutationObserver": true,
 		"RegExp": true, "Error": true, "TypeError": true, "RangeError": true,
 		"isNaN": true, "isFinite": true, "parseInt": true, "parseFloat": true,
 		"encodeURIComponent": true, "decodeURIComponent": true, "setTimeout": true,

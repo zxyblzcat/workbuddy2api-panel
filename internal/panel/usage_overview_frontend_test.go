@@ -176,3 +176,64 @@ func TestUsageOverviewK8Grid(t *testing.T) {
 		t.Fatal("窄屏断点应把 k8 / k4 一并折成 2 列，并覆盖 ID 选择器优先级")
 	}
 }
+
+// TestMobileHeaderHintWrapping 钉住手机端 header/summary 的长说明换行规则。
+// 回归背景：.box > header h3 与 details.box > summary.box-sum h3 默认 white-space:nowrap，
+// 手机上有三段长 .hint（模型能力 / 最近限流事件 / 积分到期提醒）被撑到视口外，
+// 又被 .box 的 overflow:hidden 裁掉，用户看到的是说明文字缺半截。
+func TestMobileHeaderHintWrapping(t *testing.T) {
+	raw, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	for _, rule := range []string{
+		".box > header h3 { white-space: normal; min-width: 0; }",
+		".box > header h3 .hint { display: block; margin-left: 0; margin-top: 3px; }",
+		"details.box > summary.box-sum h3 { white-space: normal; min-width: 0; }",
+		"details.box > summary.box-sum h3 .hint { display: block; margin-left: 0; margin-top: 3px; }",
+	} {
+		if !strings.Contains(html, rule) {
+			t.Fatalf("手机端缺少长标题换行规则: %s", rule)
+		}
+	}
+}
+
+// TestMobileTableCardLayout 钉住手机端表格卡片式流式布局。
+// 回归背景：窄屏下表格靠 .tbl-wrap 横滑（scrollWidth 640–960px），手机上只能
+// 看到前几列。改成卡片后每行一张卡、单元格显示「字段名 + 值」，字段名由
+// app.js 的 MutationObserver 从 thead 补到 td[data-label]。
+func TestMobileTableCardLayout(t *testing.T) {
+	raw, err := os.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	for _, rule := range []string{
+		"section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc,\n    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table {\n      display: block; width: 100% !important; min-width: 0 !important;",
+		"section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody tr,\n    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table tbody tr {\n      display: grid;",
+		"content: attr(data-label);",
+		"section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td[data-label]::before,",
+	} {
+		if !strings.Contains(html, rule) {
+			t.Fatalf("手机端缺少表格卡片布局规则: %s", rule)
+		}
+	}
+
+	js, err := os.ReadFile("app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(js)
+	for _, sym := range []string{
+		"function labelTableRows(root)",
+		"function wireTableLabels()",
+		"td.setAttribute('data-label', label)",
+		"new MutationObserver(",
+		"wireTableLabels();",
+	} {
+		if !strings.Contains(src, sym) {
+			t.Fatalf("app.js 缺少表格字段名自动打标: %s", sym)
+		}
+	}
+}

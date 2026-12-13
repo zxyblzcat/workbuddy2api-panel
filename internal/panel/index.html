@@ -651,7 +651,9 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   .topbar h2, .topbar .sep, .topbar .meta { white-space: nowrap; }
   .topbar .grow { display: none; }
   .view { padding: 14px 12px 60px; }
-  /* 表格横滑交给 .tbl-wrap：这里不再把 table 改成 display:block（会破坏表头/列对齐）。 */
+  /* 表格在手机上改卡片式流式布局：不再横滑（横滑只能看到前几列）。
+     每行一张卡，单元格显示「字段名 + 值」；字段名由 JS 从同列 thead 补到 td[data-label]。
+     具体规则见下方 Apple 风格段里的 @media (max-width:760px) 卡片块。 */
   .chips { display: flex; min-width: 0; overflow-x: auto; padding-bottom: 2px; }
   .chips .chip { flex: none; }
   button.xs { height: auto; padding: 6px 12px; }
@@ -664,6 +666,15 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
   #toasts { left: 12px; right: 12px; bottom: 14px; align-items: stretch; }
   .tst { max-width: none; }
   .box header { flex-wrap: wrap; row-gap: 6px; }
+  /* 长标题里的 .hint 在桌面是同行灰字（nowrap），手机上会把整行撑到视口外、
+     又被 .box 的 overflow:hidden 直接裁掉（#618/#769 这种溢出量）。窄屏放行换行：
+     标题收缩后 hint 独占一行，说明文字完整可见。 */
+  .box > header h3 { white-space: normal; min-width: 0; }
+  .box > header h3 .hint { display: block; margin-left: 0; margin-top: 3px; }
+  /* 折叠卡（details.box > summary.box-sum）有独立且更具体的 h3 规则，
+     同上放行换行，否则「积分到期提醒」的长说明仍被溢出裁切。 */
+  details.box > summary.box-sum h3 { white-space: normal; min-width: 0; }
+  details.box > summary.box-sum h3 .hint { display: block; margin-left: 0; margin-top: 3px; }
   .stat { border-right: none; border-bottom: 1px solid var(--line-soft); }
   /* 顶栏在窄屏已经是 flex-wrap：让版本号/说明占满一行，右侧图标等距排开，
      不再被中间那块空白 grow 拉散（grow 已在上面隐藏）。 */
@@ -793,14 +804,73 @@ legend { font-size: 12px; color: var(--ink-3); font-weight: 600; padding-bottom:
     mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
   }
-  /* 手机上表格只能看到前几列，右侧加一条可横滑提示（贴在滚动容器右缘）。 */
+  /* 手机上表格不再横滑（横滑只能看到前几列），改卡片式流式布局：
+     每行一张卡，单元格纵向排列并显示「字段名 + 值」。字段名由 JS 从同列 thead
+     补到 td[data-label]，动态重建的行也会自动补。桌面仍走下面的横滑规则不变。 */
   @media (max-width: 760px) {
-    section.view .tbl-wrap { position: relative; }
-    section.view .tbl-wrap::after {
-      content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 24px;
-      background: linear-gradient(to left, color-mix(in srgb, var(--surface) 65%, transparent), transparent);
-      pointer-events: none;
+    section.view :is(.tbl-wrap, .event-tbl-wrap) {
+      overflow: visible !important; min-width: 0 !important; max-width: 100%;
+      max-height: none !important; position: static;
+      /* 上面的滚动边缘渐隐在卡片式布局下会把每张卡上下缘也隐掉，去掉。 */
+      mask-image: none !important; -webkit-mask-image: none !important;
     }
+    section.view :is(.tbl-wrap, .event-tbl-wrap)::after { display: none; }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table {
+      display: block; width: 100% !important; min-width: 0 !important;
+      background: transparent; border-collapse: separate;
+    }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc thead,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table thead,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tfoot { display: none; }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table tbody { display: block; }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody tr,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 0;
+      margin: 10px 12px;
+      padding: 4px 0;
+      border: 1px solid var(--ap-hairline);
+      border-radius: 14px;
+      background: var(--ap-glass-2);
+      box-shadow: var(--ap-lift);
+    }
+    /* 空状态行（colspan=N 的单格提示）独占整张卡，不套两列栅格。 */
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody tr:has(> td[colspan]),
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table tbody tr:has(> td[colspan]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table td {
+      display: flex; flex-direction: column; gap: 2px;
+      min-width: 0; max-width: 100%;
+      padding: 7px 12px; border-bottom: 1px solid var(--line-soft);
+      overflow-wrap: anywhere;
+      /* 覆盖 .num / .clip / .who .nm 等桌面 nowrap+ellipsis：卡片里要能折行看全。 */
+      white-space: normal !important; overflow: visible !important;
+      text-overflow: clip !important;
+    }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td[data-label]::before,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table td[data-label]::before {
+      content: attr(data-label);
+      font-size: 10.5px; font-weight: 600; color: var(--ink-3);
+      letter-spacing: .01em; line-height: 1.2;
+    }
+    /* 没有字段名的格子（色条 mark / 纯图标列）：不显示空标签，收成窄条或隐藏。 */
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td.mark,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td.c-acts:empty { display: none; }
+    /* 全宽的字段（样本 / 说明 / 原因等长文本）：跨两列，读起来不被折断。 */
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td.sample,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc td.efs,
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.event-table td:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+    /* 展开明细行（限流页的账号明细）：占满整卡，内部小表保持原样。 */
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody tr.ml-det { grid-template-columns: minmax(0, 1fr); }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody tr.ml-det td { border-bottom: none; }
+    section.view :is(.tbl-wrap, .event-tbl-wrap) > table.acc tbody tr.ml-det td::before { display: none; }
   }
   @media (max-width: 700px) {
     #view-usage { padding-top: 22px; }

@@ -8419,6 +8419,74 @@ if ($('qsQ')) $('qsQ').oninput = () => renderQuotaScan({ rows: qsRows, enabled: 
     measure();
   }
 
+/* 手机卡片式表格：给每个 td 补 data-label（取同列 thead 的文字）。
+ *
+ * 背景：≤760px 下表格不再横滑，改成「每行一张卡、单元格显示字段名+值」。
+ * 值由 td 自身带出，字段名只能从 thead 对应列取。难点是 tbody 由 app.js 每 5 秒
+ * 用 innerHTML 整体重建（且部分表走直接赋值、部分走 setHTML），所以不能渲染时
+ * 一次性补——用 MutationObserver 监听所有表格的 tbody，节点一落地就打标。
+ *
+ * 打标规则：
+ *   - 按 cellIndex 对齐 thead 的列标题；空标题列（色条 / 操作图标列）不补，
+ *     CSS 里这些格子没有 data-label，::before 就不显示。
+ *   - colspan 格子（空状态提示、展开明细）不补，让 CSS 的 :has(td[colspan])
+ *     把它排成整行卡片。
+ *   - 传入 root 可只处理局部（observer 回调里用），省得每次扫全页。
+ */
+function labelTableRows(root) {
+  const scope = root || document;
+  const findTable = n => (n && n.nodeType === 1) ? (n.closest ? n.closest('table') : null) : null;
+  const tables = new Set();
+  const collect = t => { if (t) tables.add(t); };
+  if (scope.tagName === 'TABLE') {
+    collect(scope);
+  } else {
+    if (scope.querySelectorAll) {
+      scope.querySelectorAll('table').forEach(collect);
+    }
+    const selfTable = findTable(scope);
+    if (selfTable) collect(selfTable);
+  }
+  tables.forEach(table => {
+    const headRow = table.querySelector('thead tr');
+    if (!headRow) return;
+    const labels = Array.from(headRow.children).map(th => (th.textContent || '').trim());
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      Array.from(tr.children).forEach((td, i) => {
+        if (td.tagName !== 'TD' && td.tagName !== 'TH') return;
+        if (td.hasAttribute('colspan')) return;
+        const label = labels[i];
+        if (label) {
+          if (td.getAttribute('data-label') !== label) td.setAttribute('data-label', label);
+        } else {
+          td.removeAttribute('data-label');
+        }
+      });
+    });
+  });
+}
+
+/* 启动表格字段名的自动打标：首次扫一遍，之后用 MutationObserver 兜住动态重建。 */
+function wireTableLabels() {
+  labelTableRows(document);
+  if (typeof MutationObserver === 'undefined') {
+    // 老环境没有 MutationObserver：至少首屏是好的，动态行缺字段名但值仍可读。
+    return;
+  }
+  const obs = new MutationObserver(muts => {
+    for (const m of muts) {
+      // 只看新增/删除的节点；属性变化（比如按钮 class 切换）不关心。
+      if (m.type !== 'childList' || !m.addedNodes.length) continue;
+      for (const node of m.addedNodes) {
+        if (node.nodeType === 1) labelTableRows(node);
+      }
+    }
+  });
+  // 观察整个 body 的子树：新增的 tbody/tr/td 都会被捕获。用 subtree 而非逐个
+  // tbody 是因为 tbody 自身也会被 innerHTML 整体替换。
+  obs.observe(document.body, { childList: true, subtree: true });
+}
+
   function init() {
     // 视口越过 700px 断点时图表会换一套 viewBox（窄屏 480×320 / 宽屏 1200×200），
     // 若只等下次刷新，旋转手机或桌面缩窗后会一直沿用旧坐标系，刻度小到看不清。
@@ -8432,6 +8500,10 @@ if ($('qsQ')) $('qsQ').oninput = () => renderQuotaScan({ rows: qsRows, enabled: 
         renderUsageChart(usageData.series);
       }
     });
+
+    // 手机卡片式表格：给动态重建的 td 补字段名（data-label）。
+    // 必须在首屏渲染（start()）之前挂上 observer，避免首轮 tbody 落地漏标。
+    wireTableLabels();
 
     // 所有分段控件：用量维度/积分维度、账号域、配置域、日志页签、余额域、
     // 模型限流模式、添加账号 tab —— 统一滑行指示器。
